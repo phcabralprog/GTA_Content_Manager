@@ -28,14 +28,8 @@ async function listClips(options) {
     'ci.clip_id IS NULL'
   ];
   if (options.scope !== 'archive') {
-    params.push(env.discoveryMinViews, env.discoveryOtherLanguageMinViews, env.discoveryLookbackHours);
-    conditions.push("c.availability_status='available'", `(
-      ((lower(replace(c.language,'_','-'))='pt' OR lower(replace(c.language,'_','-')) LIKE 'pt-%'
-        OR lower(replace(c.language,'_','-'))='en' OR lower(replace(c.language,'_','-')) LIKE 'en-%') AND c.latest_view_count>=$2)
-      OR
-      (NOT (lower(replace(c.language,'_','-'))='pt' OR lower(replace(c.language,'_','-')) LIKE 'pt-%'
-        OR lower(replace(c.language,'_','-'))='en' OR lower(replace(c.language,'_','-')) LIKE 'en-%') AND c.latest_view_count>=$3)
-    )`, "c.created_at>=now()-($4 * interval '1 hour')");
+    params.push(env.discoveryLookbackHours);
+    conditions.push("c.availability_status='available'", "c.created_at>=now()-($2 * interval '1 hour')");
   }
   const add = (sql, value) => { params.push(value); conditions.push(sql.replace('?', `$${params.length}`)); };
   if (options.language) add('c.language=?', options.language);
@@ -79,14 +73,8 @@ async function listStreamers(accountSlug, scope = 'current') {
   const params = [account.id];
   const conditions = ["c.game_verification_status='confirmed'", 'c.qualified_at IS NOT NULL', 'ci.clip_id IS NULL'];
   if (scope !== 'archive') {
-    params.push(env.discoveryMinViews, env.discoveryOtherLanguageMinViews, env.discoveryLookbackHours);
-    conditions.push("c.availability_status='available'", `(
-      ((lower(replace(c.language,'_','-'))='pt' OR lower(replace(c.language,'_','-')) LIKE 'pt-%'
-        OR lower(replace(c.language,'_','-'))='en' OR lower(replace(c.language,'_','-')) LIKE 'en-%') AND c.latest_view_count>=$2)
-      OR
-      (NOT (lower(replace(c.language,'_','-'))='pt' OR lower(replace(c.language,'_','-')) LIKE 'pt-%'
-        OR lower(replace(c.language,'_','-'))='en' OR lower(replace(c.language,'_','-')) LIKE 'en-%') AND c.latest_view_count>=$3)
-    )`, "c.created_at>=now()-($4 * interval '1 hour')");
+    params.push(env.discoveryLookbackHours);
+    conditions.push("c.availability_status='available'", "c.created_at>=now()-($2 * interval '1 hour')");
   }
   return (await query(`SELECT s.id,s.external_broadcaster_id,s.display_name,count(DISTINCT c.id)::int clip_count
     FROM streamers s

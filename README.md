@@ -1,6 +1,6 @@
 # GTA Content Manager — Top Categories
 
-Aplicação web para descobrir clipes **reais** das cinco categorias com mais espectadores na Twitch, registrar leituras de visualizações e priorizar crescimento observado. A cada execução, o sistema consulta os três clipes mais vistos de cada categoria nas últimas cinco horas. Clipes em inglês ou português precisam de 10 mil visualizações; outros idiomas precisam de 30 mil. Inglês entra no perfil `GTA Central` (N. América), português em `GTA a Todo Momento` (Brasil), e os sinais excepcionais de outros idiomas aparecem nos dois perfis. Todo clipe aprovado pela peneira entra em um arquivo permanente; favoritos e ignorados continuam independentes.
+Aplicação web para descobrir clipes **reais** das cinco categorias com mais espectadores na Twitch, registrar leituras de visualizações e priorizar crescimento observado. A cada execução, o sistema consulta os três clipes mais vistos de cada categoria nas últimas cinco horas, sem exigir um número mínimo de views. Inglês entra no perfil `GTA Central` (N. América), português em `GTA a Todo Momento` (Brasil), e outros idiomas aparecem nos dois perfis. Todo clipe selecionado entra em um arquivo permanente; favoritos e ignorados continuam independentes.
 
 Não há clipes de demonstração. Sem PostgreSQL e credenciais Twitch, a interface informa a indisponibilidade e os testes usam somente mocks identificados como testes.
 
@@ -69,19 +69,17 @@ Os botões do painel enfileiram o job e retornam HTTP 202; a execução continua
 
 1. O backend consulta `/helix/games/top` e seleciona as cinco categorias com mais espectadores no momento da execução.
 2. Para cada categoria, consulta `/helix/clips` com uma janela de cinco horas. A Twitch entrega os resultados por visualizações em ordem decrescente; o sistema também reordena e limita localmente aos três primeiros.
-3. Os clipes selecionados passam pelas regras de idioma e visualizações antes de serem arquivados. A descoberta independe de aprovação do streamer e repete a janela móvel a cada ciclo.
+3. Os clipes selecionados são arquivados independentemente da quantidade de views. A descoberta exige apenas idioma informado pela Twitch, independe de aprovação do streamer e repete a janela móvel a cada ciclo.
 4. `(platform, external_clip_id)` deduplica clipes. `created_at` e `first_seen_at` permanecem separados. Repetir a mesma leitura na descoberta não cria snapshot igual; cada refresh bem-sucedido cria uma leitura real.
 5. O refresh consulta no máximo 100 IDs por chamada. Clipes ausentes preservam a última contagem e recebem status `missing`, nunca zero.
-6. Ao passar pela peneira, o clipe recebe `qualified_at`, views no momento da aprovação, limite aplicado e janela da regra. Ele permanece no Arquivo mesmo depois de cinco horas ou se deixar de estar disponível na Twitch.
+6. Ao ser selecionado, o clipe recebe `qualified_at`, views no momento da coleta, limite zero e janela da regra. Ele permanece no Arquivo mesmo depois de cinco horas ou se deixar de estar disponível na Twitch.
 
-Criadores encontrados globalmente são registrados apenas para exibir nome e permitir filtro. Não existe aprovação ou classificação manual de streamer. A região é atribuída por clipe usando o idioma informado pela Twitch: `pt`/`pt-*` para Brasil, `en`/`en-*` para N. América e outros idiomas para ambos os perfis quando atingirem o limite especial. Clipes sem idioma não são salvos. Isso usa metadados da transmissão e não transcrição de áudio. Favoritos e itens ignorados continuam separados por perfil.
+Criadores encontrados globalmente são registrados apenas para exibir nome e permitir filtro. Não existe aprovação ou classificação manual de streamer. A região é atribuída por clipe usando o idioma informado pela Twitch: `pt`/`pt-*` para Brasil, `en`/`en-*` para N. América e outros idiomas para ambos os perfis, sem mínimo de views. Clipes sem idioma não são salvos. Isso usa metadados da transmissão e não transcrição de áudio. Favoritos e itens ignorados continuam separados por perfil.
 
 ### Variáveis de coleta
 
 - `DISCOVERY_INTERVAL_MINUTES`: intervalo do cron de descoberta (padrão: 60 minutos).
 - `DISCOVERY_LOOKBACK_HOURS`: idade máxima do clipe na busca global (padrão: 5 horas).
-- `DISCOVERY_MIN_VIEWS`: total atual mínimo de visualizações (padrão: 10.000).
-- `DISCOVERY_OTHER_LANGUAGE_MIN_VIEWS`: mínimo para idiomas diferentes de português e inglês (padrão: 30.000).
 - `DISCOVERY_TOP_CATEGORY_COUNT`: quantidade de categorias mais assistidas (padrão: 5).
 - `DISCOVERY_CLIPS_PER_CATEGORY`: quantidade de clipes mais vistos por categoria (padrão: 3).
 - `METRIC_POLL_INTERVAL_MINUTES`: frequência de atualização dos clipes que ainda atendem à janela global.

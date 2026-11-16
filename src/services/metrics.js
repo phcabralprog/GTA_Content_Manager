@@ -6,18 +6,11 @@ const { chunk } = require('../utils/time');
 async function eligibleClips() {
   return (await query(`SELECT id,external_clip_id FROM clips WHERE availability_status IN ('available','error')
     AND game_verification_status='confirmed' AND qualified_at IS NOT NULL
-    AND (
-      ((lower(replace(language,'_','-'))='pt' OR lower(replace(language,'_','-')) LIKE 'pt-%'
-        OR lower(replace(language,'_','-'))='en' OR lower(replace(language,'_','-')) LIKE 'en-%') AND latest_view_count >= $3)
-      OR
-      (NOT (lower(replace(language,'_','-'))='pt' OR lower(replace(language,'_','-')) LIKE 'pt-%'
-        OR lower(replace(language,'_','-'))='en' OR lower(replace(language,'_','-')) LIKE 'en-%') AND latest_view_count >= $4)
-    )
-    AND created_at > now()-($5 * interval '1 hour')
+    AND created_at > now()-($3 * interval '1 hour')
     AND (last_checked_at IS NULL OR last_checked_at < now() - CASE
       WHEN created_at > now()-interval '24 hours' THEN ($1 || ' minutes')::interval
       WHEN created_at > now()-interval '7 days' THEN interval '60 minutes' ELSE interval '360 minutes' END)
-    ORDER BY last_checked_at NULLS FIRST LIMIT $2`, [env.metricPollIntervalMinutes, env.maxActiveClips, env.discoveryMinViews, env.discoveryOtherLanguageMinViews, env.discoveryLookbackHours])).rows;
+    ORDER BY last_checked_at NULLS FIRST LIMIT $2`, [env.metricPollIntervalMinutes, env.maxActiveClips, env.discoveryLookbackHours])).rows;
 }
 
 async function runMetricRefresh() {

@@ -33,24 +33,18 @@ function shouldInsertDiscoveryMetric(existingLatestViewCount, newViewCount, exis
   return !exists || Number(existingLatestViewCount) !== Number(newViewCount);
 }
 
-function minimumViewsForLanguage(language, primaryMinViews = env.discoveryMinViews, otherLanguageMinViews = env.discoveryOtherLanguageMinViews) {
-  const normalized = String(language || '').trim();
-  if (!normalized) return null;
-  return accountSlugForLanguage(normalized) ? primaryMinViews : otherLanguageMinViews;
-}
-
 function accountSlugsForLanguage(language) {
   const primary = accountSlugForLanguage(language);
   if (primary) return [primary];
   return String(language || '').trim() ? ['gta_central', 'gta_todo_momento'] : [];
 }
 
-function isEligibleDiscoveryClip(clip, now = new Date(), minViews = env.discoveryMinViews, lookbackHours = env.discoveryLookbackHours, otherLanguageMinViews = env.discoveryOtherLanguageMinViews) {
+function isEligibleDiscoveryClip(clip, now = new Date(), lookbackHours = env.discoveryLookbackHours) {
   const createdAt = new Date(clip.created_at);
   const oldestAllowed = new Date(now.getTime() - lookbackHours * 3600000);
-  const requiredViews = minimumViewsForLanguage(clip.language, minViews, otherLanguageMinViews);
-  return requiredViews !== null
-    && Number(clip.view_count) >= requiredViews
+  return Boolean(String(clip.language || '').trim())
+    && Number.isFinite(Number(clip.view_count))
+    && Number(clip.view_count) >= 0
     && Number.isFinite(createdAt.getTime())
     && createdAt >= oldestAllowed
     && createdAt <= now;
@@ -73,7 +67,7 @@ async function persistClip(clip, targetGameId, gameName = null) {
       [clip.broadcaster_id, clip.broadcaster_name || clip.broadcaster_id]);
     const existing = await client.query("SELECT id,latest_view_count FROM clips WHERE platform='twitch' AND external_clip_id=$1 FOR UPDATE", [clip.id]);
     const verification = verificationStatus(clip.game_id, targetGameId);
-    const requiredViews = minimumViewsForLanguage(clip.language);
+    const requiredViews = 0;
     const saved = await client.query(`INSERT INTO clips(platform,external_clip_id,broadcaster_id,game_id,game_name,title,url,embed_url,thumbnail_url,language,created_at,duration,latest_view_count,last_checked_at,game_verification_status,availability_status,qualified_at,qualified_view_count,qualification_min_views,qualification_lookback_hours)
       VALUES('twitch',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now(),$13,'available',now(),$12,$14,$15)
       ON CONFLICT(platform,external_clip_id) DO UPDATE SET
@@ -150,11 +144,9 @@ async function runDiscovery() {
     criteria: {
       topCategoryCount: env.discoveryTopCategoryCount,
       clipsPerCategory: env.discoveryClipsPerCategory,
-      minViews: env.discoveryMinViews,
-      otherLanguageMinViews: env.discoveryOtherLanguageMinViews,
       lookbackHours: env.discoveryLookbackHours
     }
   };
 }
 
-module.exports = { selectTopClips, fetchTopCategoryClips, verificationStatus, shouldInsertDiscoveryMetric, minimumViewsForLanguage, accountSlugForLanguage, accountSlugsForLanguage, isEligibleDiscoveryClip, persistClip, processTopCategories, runDiscovery };
+module.exports = { selectTopClips, fetchTopCategoryClips, verificationStatus, shouldInsertDiscoveryMetric, accountSlugForLanguage, accountSlugsForLanguage, isEligibleDiscoveryClip, persistClip, processTopCategories, runDiscovery };

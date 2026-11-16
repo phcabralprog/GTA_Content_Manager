@@ -24,8 +24,6 @@ const env = Object.freeze({
   appBaseUrl: process.env.APP_BASE_URL || 'http://localhost:3000',
   discoveryIntervalMinutes: integer('DISCOVERY_INTERVAL_MINUTES', 60, 1, 1440),
   discoveryLookbackHours: integer('DISCOVERY_LOOKBACK_HOURS', 5, 1, 168),
-  discoveryMinViews: integer('DISCOVERY_MIN_VIEWS', 10000, 0, 1000000000),
-  discoveryOtherLanguageMinViews: integer('DISCOVERY_OTHER_LANGUAGE_MIN_VIEWS', 30000, 0, 1000000000),
   discoveryTopCategoryCount: integer('DISCOVERY_TOP_CATEGORY_COUNT', 5, 1, 100),
   discoveryClipsPerCategory: integer('DISCOVERY_CLIPS_PER_CATEGORY', 3, 1, 100),
   metricPollIntervalMinutes: integer('METRIC_POLL_INTERVAL_MINUTES', 10, 1, 1440),
