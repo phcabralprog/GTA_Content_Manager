@@ -1,0 +1,9 @@
+const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');
+const {requireAuth,ensureCsrf,requireCsrf}=require('../src/middleware/auth');
+
+test('autenticação rejeita sessão anônima',()=>{let error;requireAuth({session:{}},{},e=>{error=e});assert.equal(error.status,401);assert.equal(error.code,'AUTH_REQUIRED')});
+test('autenticação aceita administrador em sessão',()=>{let called=false;requireAuth({session:{userId:'id'}},{},()=>{called=true});assert.equal(called,true)});
+test('CSRF é criado e validado com comparação segura',()=>{const req={session:{},method:'POST',get(){return this.session.csrfToken}};const token=ensureCsrf(req);assert.equal(token.length,64);let error;requireCsrf(req,{},e=>{error=e});assert.equal(error,undefined)});
+test('CSRF inválido bloqueia mutação',()=>{const req={session:{csrfToken:'a'.repeat(64)},method:'DELETE',get:()=> 'b'.repeat(64)};let error;requireCsrf(req,{},e=>{error=e});assert.equal(error.status,403)});
+test('contrato REST inclui autenticação, arquivo, paginação e jobs assíncronos',()=>{const source=fs.readFileSync(path.resolve(__dirname,'../src/routes/api.js'),'utf8');for(const route of ["/auth/login","/auth/logout","/clips/:id/metrics","/streamers","/jobs/discover","/jobs/refresh-metrics"])assert.ok(source.includes(route));assert.ok(!source.includes('/discovered-streamers'));assert.match(source,/scope: z\.enum\(\['current', 'archive'\]\)/);assert.match(source,/limit: z\.coerce\.number\(\)\.int\(\)\.min\(1\)\.max\(100\)/);assert.match(source,/res\.status\(202\)/)});
+test('runner usa trava consultiva PostgreSQL e recuperação de restart',()=>{const source=fs.readFileSync(path.resolve(__dirname,'../src/services/jobs.js'),'utf8');assert.match(source,/pg_try_advisory_lock/);assert.match(source,/status IN \('queued','running'\)/);assert.match(source,/status='skipped'/)});

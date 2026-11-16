@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Radar de crescimento de clipes de GTA VI na Twitch">
+  <title>GTA Content Manager</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <main id="login" class="login-shell hidden">
+    <form id="login-form" class="login-card">
+      <div class="brand-mark">VI</div>
+      <p class="eyebrow">TWITCH SIGNAL DESK</p>
+      <h1>GTA Content Manager</h1>
+      <p class="muted">Entre no painel administrativo. Nenhum clipe de demonstração é exibido.</p>
+      <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+      <label>Senha<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary" type="submit">Entrar</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </main>
+
+  <div id="app" class="app hidden">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark small">VI</div><div><strong>GTA Content</strong><span>Manager</span></div></div>
+      <nav id="nav" aria-label="Principal">
+        <button data-view="dashboard" class="active">Visão geral</button>
+        <button data-view="clips">Cortes em alta</button>
+        <button data-view="archive">Arquivo</button>
+        <button data-view="favorites">Favoritos</button>
+        <button data-view="settings">Configurações & Jobs</button>
+      </nav>
+      <div class="sidebar-foot"><span id="user-email"></span><button id="logout" class="text-button">Sair</button></div>
+    </aside>
+    <section class="workspace">
+      <header class="topbar">
+        <button id="menu" class="menu" aria-label="Abrir menu">☰</button>
+        <div><p class="eyebrow">PERFIL DE CURADORIA</p><select id="account" aria-label="Perfil de curadoria"></select></div>
+        <div id="connection" class="status">Verificando...</div>
+      </header>
+      <div id="content" class="content" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <dialog id="modal"><button class="modal-close" aria-label="Fechar">×</button><div id="modal-body"></div></dialog>
+  <script src="/app.js" defer></script>
+</body>
+</html>
