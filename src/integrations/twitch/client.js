@@ -92,12 +92,10 @@ class TwitchClient {
     return body;
   }
 
-  async findGame(name = 'Grand Theft Auto VI') {
-    const exact = await this.request('games', { name });
-    const match = exact.data?.find((game) => game.name.toLowerCase() === name.toLowerCase());
-    if (match) return match;
-    const search = await this.request('search/categories', { query: name, first: 20 });
-    return search.data?.find((game) => game.name.toLowerCase() === name.toLowerCase()) || null;
+  async getTopGames(first = 5) {
+    return (await this.request('games/top', {
+      first: Math.max(1, Math.min(first, 100))
+    })).data || [];
   }
 
   async getClipsPage({ gameId, startedAt, endedAt, after, first = 100 }) {

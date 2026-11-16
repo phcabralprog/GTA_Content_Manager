@@ -30,7 +30,13 @@ async function dashboard(slug) {
   ]);
   return {
     account,
-    criteria: { minViews: env.discoveryMinViews, otherLanguageMinViews: env.discoveryOtherLanguageMinViews, lookbackHours: env.discoveryLookbackHours },
+    criteria: {
+      topCategoryCount: env.discoveryTopCategoryCount,
+      clipsPerCategory: env.discoveryClipsPerCategory,
+      minViews: env.discoveryMinViews,
+      otherLanguageMinViews: env.discoveryOtherLanguageMinViews,
+      lookbackHours: env.discoveryLookbackHours
+    },
     stats,
     trending: ranking.data,
     synchronization: lastJob.rows[0] || null,

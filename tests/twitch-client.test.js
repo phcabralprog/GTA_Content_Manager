@@ -31,9 +31,10 @@ test('5xx usa tentativas limitadas',async()=>{
   await client.request('games',{id:'1'});assert.equal(calls.length,4);assert.equal(sleeps.length,2);
 });
 
-test('categoria inexistente retorna null após busca oficial',async()=>{
-  const {client}=clientWith([token(),response(200,{data:[]}),response(200,{data:[{id:'2',name:'Grand Theft Auto V'}]})]);
-  assert.equal(await client.findGame('Grand Theft Auto VI'),null);
+test('busca categorias mais assistidas com limite oficial',async()=>{
+  const {client,calls}=clientWith([token(),response(200,{data:[{id:'1',name:'Just Chatting'}]})]);
+  const out=await client.getTopGames(500);
+  const url=new URL(calls.at(-1).url);assert.equal(url.pathname,'/helix/games/top');assert.equal(url.searchParams.get('first'),'100');assert.equal(out[0].id,'1');
 });
 
 test('lote de IDs aceita no máximo 100',async()=>{

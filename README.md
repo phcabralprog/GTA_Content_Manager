@@ -1,6 +1,6 @@
-# GTA Content Manager — Fase 1
+# GTA Content Manager — Top Categories
 
-Aplicação web para descobrir clipes **reais** da Twitch associados a Grand Theft Auto VI, registrar leituras de visualizações e priorizar crescimento observado. Por padrão, a busca global roda uma vez por hora e considera qualquer streamer. Clipes em inglês ou português precisam de 10 mil visualizações nas primeiras cinco horas; outros idiomas precisam de 30 mil. Inglês entra no perfil `GTA Central` (N. América), português em `GTA a Todo Momento` (Brasil), e os sinais excepcionais de outros idiomas aparecem nos dois perfis. Todo clipe aprovado pela peneira entra em um arquivo permanente; favoritos e ignorados continuam independentes.
+Aplicação web para descobrir clipes **reais** das cinco categorias com mais espectadores na Twitch, registrar leituras de visualizações e priorizar crescimento observado. A cada execução, o sistema consulta os três clipes mais vistos de cada categoria nas últimas cinco horas. Clipes em inglês ou português precisam de 10 mil visualizações; outros idiomas precisam de 30 mil. Inglês entra no perfil `GTA Central` (N. América), português em `GTA a Todo Momento` (Brasil), e os sinais excepcionais de outros idiomas aparecem nos dois perfis. Todo clipe aprovado pela peneira entra em um arquivo permanente; favoritos e ignorados continuam independentes.
 
 Não há clipes de demonstração. Sem PostgreSQL e credenciais Twitch, a interface informa a indisponibilidade e os testes usam somente mocks identificados como testes.
 
@@ -67,9 +67,9 @@ Os botões do painel enfileiram o job e retornam HTTP 202; a execução continua
 
 ## Como a coleta funciona
 
-1. O backend procura o nome exato `Grand Theft Auto VI` em `/helix/games` e `/helix/search/categories`. O ID validado fica em `system_settings` e pode ser corrigido no painel, com nova consulta à API.
-2. A descoberta global usa `game_id` e independe de aprovação do streamer. A cada ciclo, toda a janela móvel configurada é consultada novamente, permitindo capturar um clipe que ultrapasse o mínimo de views depois da primeira consulta.
-3. A janela global cobre cinco horas por padrão e é dividida em blocos. Cada bloco pagina até 100 itens por chamada e até 10 páginas; cursor restante marca a janela como incompleta em vez de alegar cobertura total.
+1. O backend consulta `/helix/games/top` e seleciona as cinco categorias com mais espectadores no momento da execução.
+2. Para cada categoria, consulta `/helix/clips` com uma janela de cinco horas. A Twitch entrega os resultados por visualizações em ordem decrescente; o sistema também reordena e limita localmente aos três primeiros.
+3. Os clipes selecionados passam pelas regras de idioma e visualizações antes de serem arquivados. A descoberta independe de aprovação do streamer e repete a janela móvel a cada ciclo.
 4. `(platform, external_clip_id)` deduplica clipes. `created_at` e `first_seen_at` permanecem separados. Repetir a mesma leitura na descoberta não cria snapshot igual; cada refresh bem-sucedido cria uma leitura real.
 5. O refresh consulta no máximo 100 IDs por chamada. Clipes ausentes preservam a última contagem e recebem status `missing`, nunca zero.
 6. Ao passar pela peneira, o clipe recebe `qualified_at`, views no momento da aprovação, limite aplicado e janela da regra. Ele permanece no Arquivo mesmo depois de cinco horas ou se deixar de estar disponível na Twitch.
@@ -82,8 +82,8 @@ Criadores encontrados globalmente são registrados apenas para exibir nome e per
 - `DISCOVERY_LOOKBACK_HOURS`: idade máxima do clipe na busca global (padrão: 5 horas).
 - `DISCOVERY_MIN_VIEWS`: total atual mínimo de visualizações (padrão: 10.000).
 - `DISCOVERY_OTHER_LANGUAGE_MIN_VIEWS`: mínimo para idiomas diferentes de português e inglês (padrão: 30.000).
-- `DISCOVERY_WINDOW_MINUTES`: tamanho de cada janela UTC.
-- `DISCOVERY_MAX_PAGES`: 1–10 páginas por janela.
+- `DISCOVERY_TOP_CATEGORY_COUNT`: quantidade de categorias mais assistidas (padrão: 5).
+- `DISCOVERY_CLIPS_PER_CATEGORY`: quantidade de clipes mais vistos por categoria (padrão: 3).
 - `METRIC_POLL_INTERVAL_MINUTES`: frequência de atualização dos clipes que ainda atendem à janela global.
 - `MAX_ACTIVE_CLIPS`: limite por ciclo.
 - `METRIC_RETENTION_DAYS`: retenção dos snapshots (mínimo de sete dias).
@@ -115,17 +115,17 @@ Principais grupos: `/api/accounts`, `/api/dashboard`, `/api/streamers`, `/api/cl
 npm.cmd test
 ```
 
-A suíte cobre score com uma, duas e várias leituras; intervalo curto/zero; queda; outlier; empate; coortes; pesos; janelas; idempotência de leitura; verificação de jogo; token; paginação; 401; 429; 5xx; categoria ausente; lote máximo; regionalização e integridade do schema. Os testes Twitch interceptam `fetch` e **não são integração real**.
+A suíte cobre score com uma, duas e várias leituras; intervalo curto/zero; queda; outlier; empate; coortes; pesos; janela de cinco horas; seleção dos três maiores clipes; idempotência de leitura; categorias mais assistidas; token; 401; 429; 5xx; lote máximo; regionalização e integridade do schema. Os testes Twitch interceptam `fetch` e **não são integração real**.
 
 Validação real, depois de configurar PostgreSQL e Twitch:
 
 1. Execute migração e servidor; confira `/api/health`.
 2. Execute “Descobrir agora” e acompanhe Configurações & Jobs.
-3. Confirme `gta_game.verified`, clipes/URLs reais, idiomas, regiões e checkpoints.
+3. Confirme as cinco categorias registradas nos detalhes do job, os clipes/URLs reais, idiomas, regiões e checkpoints.
 4. Execute duas ou mais atualizações de métricas separadas no tempo e confira o gráfico, crescimento e confiança.
 5. Repita a descoberta e confirme que os clipes não duplicam.
 
-Referências operacionais: [Get Clips](https://dev.twitch.tv/docs/api/reference/clips), [OAuth Client Credentials](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/) e [rate limits/paginação](https://dev.twitch.tv/docs/api/guide).
+Referências operacionais: [Get Top Games](https://dev.twitch.tv/docs/api/reference/games#get-top-games), [Get Clips](https://dev.twitch.tv/docs/api/reference/clips), [OAuth Client Credentials](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/) e [rate limits](https://dev.twitch.tv/docs/api/guide).
 
 As migrações, o PostgreSQL local, a autenticação da Twitch e os jobs reais de descoberta/métricas foram validados neste ambiente. A suíte automatizada continua usando mocks controlados para respostas da Twitch.
 
@@ -144,7 +144,7 @@ tests/                      unidades e mocks
 
 ## Segurança e limites
 
-Senhas usam bcrypt (custo 12), cookies são `HttpOnly`/`SameSite=Lax`, sessões vivem no PostgreSQL, mutações usam CSRF, headers usam Helmet e login/API têm rate limit. Secrets nunca são retornados. A API Twitch ordena resultados por visualizações e tem limites aproximados; mesmo com janelas, o sistema registra truncamento e não promete cobertura absoluta.
+Senhas usam bcrypt (custo 12), cookies são `HttpOnly`/`SameSite=Lax`, sessões vivem no PostgreSQL, mutações usam CSRF, headers usam Helmet e login/API têm rate limit. Secrets nunca são retornados. A API Twitch ordena os clipes por visualizações e as categorias por espectadores; a seleção representa o momento de cada execução.
 
 Descobrir um clipe público não concede direito de republicação. Esta Fase 1 não baixa mídia, edita vídeo, gera legendas, usa IA generativa nem publica no TikTok.
 

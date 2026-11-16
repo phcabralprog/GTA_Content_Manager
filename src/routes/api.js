@@ -8,7 +8,6 @@ const clips = require('../services/clips');
 const { dashboard } = require('../services/dashboard');
 const { queueJob, listJobs } = require('../services/jobs');
 const { getSettings, setSetting } = require('../services/settings');
-const { verifyManualGame } = require('../services/discovery');
 const { validateWeights } = require('../services/viral-score');
 const twitch = require('../integrations/twitch');
 const { HttpError } = require('../utils/http-error');
@@ -81,13 +80,12 @@ router.get('/jobs', asyncRoute(async (req, res) => res.json({ data: await listJo
 
 router.get('/settings', asyncRoute(async (_req, res) => res.json({ data: await getSettings() })));
 router.patch('/settings', asyncRoute(async (req, res) => {
-  const body = z.object({ viralScoreWeights: z.record(z.string(), z.number()).optional(), gtaGameId: z.string().regex(/^\d+$/).optional() }).parse(req.body);
+  const body = z.object({ viralScoreWeights: z.record(z.string(), z.number()).optional() }).parse(req.body);
   const updated = {};
   if (body.viralScoreWeights) {
     const weights = validateWeights(body.viralScoreWeights);
     updated.viralScoreWeights = await setSetting('viral_score_weights', { ...weights, version: '1.0' });
   }
-  if (body.gtaGameId) updated.gtaGame = await verifyManualGame(body.gtaGameId);
   res.json({ data: updated });
 }));
 

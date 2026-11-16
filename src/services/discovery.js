@@ -1,20 +1,27 @@
 const { getPool, query } = require('../db/pool');
 const twitch = require('../integrations/twitch');
 const { env } = require('../config/env');
-const { getSetting, setSetting } = require('./settings');
-const { windowsBetween } = require('../utils/time');
 
-async function fetchWindow({ gameId, start, end, maxPages = env.discoveryMaxPages }) {
-  const clips = [];
-  let after;
-  let pages = 0;
-  do {
-    const result = await twitch.getClipsPage({ gameId, startedAt: start.toISOString(), endedAt: end.toISOString(), after, first: 100 });
-    pages++;
-    clips.push(...(result.data || []));
-    after = result.pagination?.cursor;
-  } while (after && pages < maxPages && clips.length < 1000);
-  return { clips, pages, truncated: Boolean(after) };
+function selectTopClips(clips, limit, start, end) {
+  return [...clips]
+    .filter((clip) => {
+      const createdAt = new Date(clip.created_at);
+      return Number.isFinite(createdAt.getTime()) && createdAt >= start && createdAt <= end;
+    })
+    .sort((a, b) => Number(b.view_count) - Number(a.view_count)
+      || new Date(b.created_at) - new Date(a.created_at)
+      || String(a.id).localeCompare(String(b.id)))
+    .slice(0, limit);
+}
+
+async function fetchTopCategoryClips({ gameId, start, end, limit = env.discoveryClipsPerCategory }) {
+  const result = await twitch.getClipsPage({
+    gameId,
+    startedAt: start.toISOString(),
+    endedAt: end.toISOString(),
+    first: limit
+  });
+  return selectTopClips(result.data || [], limit, start, end);
 }
 
 function verificationStatus(clipGameId, targetGameId) {
@@ -56,7 +63,7 @@ function accountSlugForLanguage(language) {
   return null;
 }
 
-async function persistClip(clip, targetGameId) {
+async function persistClip(clip, targetGameId, gameName = null) {
   const client = await getPool().connect();
   try {
     await client.query('BEGIN');
@@ -67,10 +74,10 @@ async function persistClip(clip, targetGameId) {
     const existing = await client.query("SELECT id,latest_view_count FROM clips WHERE platform='twitch' AND external_clip_id=$1 FOR UPDATE", [clip.id]);
     const verification = verificationStatus(clip.game_id, targetGameId);
     const requiredViews = minimumViewsForLanguage(clip.language);
-    const saved = await client.query(`INSERT INTO clips(platform,external_clip_id,broadcaster_id,game_id,title,url,embed_url,thumbnail_url,language,created_at,duration,latest_view_count,last_checked_at,game_verification_status,availability_status,qualified_at,qualified_view_count,qualification_min_views,qualification_lookback_hours)
-      VALUES('twitch',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now(),$12,'available',now(),$11,$13,$14)
+    const saved = await client.query(`INSERT INTO clips(platform,external_clip_id,broadcaster_id,game_id,game_name,title,url,embed_url,thumbnail_url,language,created_at,duration,latest_view_count,last_checked_at,game_verification_status,availability_status,qualified_at,qualified_view_count,qualification_min_views,qualification_lookback_hours)
+      VALUES('twitch',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now(),$13,'available',now(),$12,$14,$15)
       ON CONFLICT(platform,external_clip_id) DO UPDATE SET
-      broadcaster_id=EXCLUDED.broadcaster_id,game_id=COALESCE(EXCLUDED.game_id,clips.game_id),title=EXCLUDED.title,url=EXCLUDED.url,
+      broadcaster_id=EXCLUDED.broadcaster_id,game_id=COALESCE(EXCLUDED.game_id,clips.game_id),game_name=COALESCE(EXCLUDED.game_name,clips.game_name),title=EXCLUDED.title,url=EXCLUDED.url,
       embed_url=COALESCE(EXCLUDED.embed_url,clips.embed_url),thumbnail_url=COALESCE(EXCLUDED.thumbnail_url,clips.thumbnail_url),
       language=COALESCE(EXCLUDED.language,clips.language),duration=COALESCE(EXCLUDED.duration,clips.duration),
       latest_view_count=EXCLUDED.latest_view_count,last_checked_at=now(),game_verification_status=EXCLUDED.game_verification_status,
@@ -79,7 +86,7 @@ async function persistClip(clip, targetGameId) {
       qualified_view_count=COALESCE(clips.qualified_view_count,EXCLUDED.qualified_view_count),
       qualification_min_views=COALESCE(clips.qualification_min_views,EXCLUDED.qualification_min_views),
       qualification_lookback_hours=COALESCE(clips.qualification_lookback_hours,EXCLUDED.qualification_lookback_hours)
-      RETURNING id`, [clip.id, clip.broadcaster_id, clip.game_id || null, clip.title || '(sem título)', clip.url, clip.embed_url || null, clip.thumbnail_url || null, clip.language || null, clip.created_at, clip.duration ?? null, clip.view_count, verification, requiredViews, env.discoveryLookbackHours]);
+      RETURNING id`, [clip.id, clip.broadcaster_id, clip.game_id || null, gameName, clip.title || '(sem título)', clip.url, clip.embed_url || null, clip.thumbnail_url || null, clip.language || null, clip.created_at, clip.duration ?? null, clip.view_count, verification, requiredViews, env.discoveryLookbackHours]);
     if (shouldInsertDiscoveryMetric(existing.rows[0]?.latest_view_count, clip.view_count, Boolean(existing.rowCount))) {
       await client.query("INSERT INTO clip_metrics(clip_id,view_count,source) VALUES($1,$2,'twitch_discovery')", [saved.rows[0].id, clip.view_count]);
     }
@@ -106,54 +113,48 @@ async function saveCheckpoint(sourceKey, window, count, truncated, error = null)
     [sourceKey, error ? null : window.end, status, window.start, window.end, count, truncated, error?.message?.slice(0, 500) || null]);
 }
 
-async function resolveGame() {
-  let game = await getSetting('gta_game', { id: null, name: 'Grand Theft Auto VI', verified: false });
-  if (!game.verified || !game.id) {
-    const match = await twitch.findGame(game.name || 'Grand Theft Auto VI');
-    game = match ? { id: match.id, name: match.name, verified: true, verifiedAt: new Date().toISOString() }
-      : { ...game, id: null, verified: false, diagnostic: 'Categoria exata não encontrada na Twitch', checkedAt: new Date().toISOString() };
-    await setSetting('gta_game', game);
-  }
-  return game;
-}
-
-async function processGameSource({ gameId, now }) {
-  // A busca global sempre revisita toda a janela móvel. Assim, um clipe que
-  // nasceu abaixo do limite ainda pode ser capturado ao ultrapassá-lo.
+async function processTopCategories({ categories, now }) {
   const start = new Date(now.getTime() - env.discoveryLookbackHours * 3600000);
-  let processed = 0, fetched = 0, windows = 0, truncatedWindows = 0;
-  for (const window of windowsBetween(start, now, env.discoveryWindowMinutes)) {
+  const window = { start, end: now };
+  const categoryResults = [];
+  let processed = 0;
+  let fetched = 0;
+  for (const category of categories) {
     try {
-      const result = await fetchWindow({ gameId, ...window });
-      fetched += result.clips.length;
-      const eligible = result.clips.filter((clip) => isEligibleDiscoveryClip(clip, now));
-      for (const clip of eligible) { await persistClip(clip, gameId); processed++; }
-      await saveCheckpoint(gameId, window, eligible.length, result.truncated);
-      windows++;
-      if (result.truncated) { truncatedWindows++; break; }
-    } catch (error) { await saveCheckpoint(gameId, window, 0, false, error); throw error; }
+      const topClips = await fetchTopCategoryClips({ gameId: category.id, ...window });
+      fetched += topClips.length;
+      const eligible = topClips.filter((clip) => isEligibleDiscoveryClip(clip, now));
+      for (const clip of eligible) {
+        await persistClip(clip, category.id, category.name);
+        processed++;
+      }
+      await saveCheckpoint(`top-category:${category.id}`, window, eligible.length, false);
+      categoryResults.push({ id: category.id, name: category.name, fetched: topClips.length, processed: eligible.length });
+    } catch (error) {
+      await saveCheckpoint(`top-category:${category.id}`, window, 0, false, error);
+      throw error;
+    }
   }
-  return { processed, fetched, windows, truncatedWindows };
+  return { processed, fetched, categoriesScanned: categories.length, categoryResults };
 }
 
 async function runDiscovery() {
   if (!twitch.configured()) throw new Error('TWITCH_CLIENT_ID/TWITCH_CLIENT_SECRET não configurados');
   const now = new Date();
-  const game = await resolveGame();
-  if (!game.verified || !game.id) throw new Error(game.diagnostic || 'Categoria GTA VI não disponível');
-  const result = await processGameSource({ gameId: game.id, now });
+  now.setUTCSeconds(0, 0);
+  const categories = await twitch.getTopGames(env.discoveryTopCategoryCount);
+  if (!categories.length) throw new Error('A Twitch não retornou categorias em alta');
+  const result = await processTopCategories({ categories, now });
   return {
     ...result,
-    criteria: { minViews: env.discoveryMinViews, otherLanguageMinViews: env.discoveryOtherLanguageMinViews, lookbackHours: env.discoveryLookbackHours },
-    game
+    criteria: {
+      topCategoryCount: env.discoveryTopCategoryCount,
+      clipsPerCategory: env.discoveryClipsPerCategory,
+      minViews: env.discoveryMinViews,
+      otherLanguageMinViews: env.discoveryOtherLanguageMinViews,
+      lookbackHours: env.discoveryLookbackHours
+    }
   };
 }
 
-async function verifyManualGame(id) {
-  const result = await twitch.request('games', { id });
-  const game = result.data?.[0];
-  if (!game) throw new Error('ID de categoria não encontrado na Twitch');
-  return setSetting('gta_game', { id: game.id, name: game.name, verified: game.name.toLowerCase() === 'grand theft auto vi', verifiedAt: new Date().toISOString(), manual: true });
-}
-
-module.exports = { fetchWindow, verificationStatus, shouldInsertDiscoveryMetric, minimumViewsForLanguage, accountSlugForLanguage, accountSlugsForLanguage, isEligibleDiscoveryClip, persistClip, resolveGame, runDiscovery, verifyManualGame };
+module.exports = { selectTopClips, fetchTopCategoryClips, verificationStatus, shouldInsertDiscoveryMetric, minimumViewsForLanguage, accountSlugForLanguage, accountSlugsForLanguage, isEligibleDiscoveryClip, persistClip, processTopCategories, runDiscovery };
